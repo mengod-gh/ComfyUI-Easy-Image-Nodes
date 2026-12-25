@@ -3,9 +3,9 @@ import { api } from "../../scripts/api.js";
 
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"]);
 const PROMPT_EXTENSIONS = new Set([".txt"]);
-const LEGACY_FOLDER_LIMITS = new Map([
-  ["EasyImageNodes_LoadImagesFromFolder", "max_images"],
-  ["EasyImageNodes_LoadPromptsFromFolder", "max_texts"],
+const FOLDER_INPUT_RENAMES = new Map([
+  ["EasyImageNodes_LoadImagesFromFolder", { max_images: "max_runs" }],
+  ["EasyImageNodes_LoadPromptsFromFolder", { max_texts: "max_runs", base_prompt: "prior_prompt" }],
 ]);
 
 function chainCallback(object, property, callback) {
@@ -391,7 +391,7 @@ function addFolderControls(node, isPromptFolder) {
 
       // Only the clicked loader drives this run, even if another folder has job wired.
       for (const item of Object.values(prompt.output)) {
-        if (LEGACY_FOLDER_LIMITS.has(item.class_type)) item.inputs.auto_requeue = false;
+        if (FOLDER_INPUT_RENAMES.has(item.class_type)) item.inputs.auto_requeue = false;
       }
       function enqueue() {
         // Images use absolute indices, prompts count from start_index.
@@ -477,10 +477,21 @@ function isEasySaveImageNode(node) {
   return (node?.comfyClass || node?.type) === "EasyImageNodes_SaveImage";
 }
 
-function migrateRunLimit(values, oldLimit) {
-  if (!values || !Object.hasOwn(values, oldLimit)) return;
-  values.max_runs ??= values[oldLimit];
-  delete values[oldLimit];
+function migrateFolderInputs(type, valueMaps, slots) {
+  const renames = FOLDER_INPUT_RENAMES.get(type);
+  if (!renames) return;
+  for (const [oldName, newName] of Object.entries(renames)) {
+    for (const values of valueMaps) {
+      if (!values || !Object.hasOwn(values, oldName)) continue;
+      values[newName] ??= values[oldName];
+      delete values[oldName];
+    }
+    const slot = slots?.find((input) => input.name === oldName);
+    if (slot) {
+      slot.name = newName;
+      if (slot.widget) slot.widget.name = newName;
+    }
+  }
 }
 
 function migrateFolderOutputs(node) {
@@ -531,8 +542,7 @@ app.registerExtension({
     const loadApiJson = app.loadApiJson;
     app.loadApiJson = function (prompt, ...args) {
       for (const node of Object.values(prompt)) {
-        const oldLimit = LEGACY_FOLDER_LIMITS.get(node?.class_type);
-        if (oldLimit) migrateRunLimit(node.inputs, oldLimit);
+        migrateFolderInputs(node?.class_type, [node?.inputs]);
       }
       return loadApiJson.call(this, prompt, ...args);
     };
@@ -541,15 +551,7 @@ app.registerExtension({
     // Restore named values and links before LiteGraph matches inputs to slots.
     for (const graph of [workflow, ...(workflow.definitions?.subgraphs ?? [])]) {
       for (const node of graph.nodes ?? []) {
-        const oldLimit = LEGACY_FOLDER_LIMITS.get(node.type);
-        if (!oldLimit) continue;
-        migrateRunLimit(node.widgets_values_named, oldLimit);
-        migrateRunLimit(node.widgets_values, oldLimit);
-        const limit = node.inputs?.find((input) => input.name === oldLimit);
-        if (limit) {
-          limit.name = "max_runs";
-          if (limit.widget) limit.widget.name = "max_runs";
-        }
+        migrateFolderInputs(node.type, [node.widgets_values_named, node.widgets_values], node.inputs);
       }
     }
   },
@@ -560,7 +562,7 @@ app.registerExtension({
       });
     }
 
-    if (LEGACY_FOLDER_LIMITS.has(nodeData?.name)) {
+    if (FOLDER_INPUT_RENAMES.has(nodeData?.name)) {
       const isPromptFolder = nodeData.name === "EasyImageNodes_LoadPromptsFromFolder";
       chainCallback(nodeType.prototype, "onNodeCreated", function () {
         const currentIndexWidget = getWidget(this, "current_index");

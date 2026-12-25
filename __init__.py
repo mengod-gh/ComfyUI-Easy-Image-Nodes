@@ -23,24 +23,27 @@ NODE_DISPLAY_NAME_MAPPINGS = {
 
 WEB_DIRECTORY = "./web"
 
-_LEGACY_FOLDER_LIMITS = {
-    "EasyImageNodes_LoadImagesFromFolder": "max_images",
-    "EasyImageNodes_LoadPromptsFromFolder": "max_texts",
+_FOLDER_INPUT_RENAMES = {
+    "EasyImageNodes_LoadImagesFromFolder": {"max_images": "max_runs"},
+    "EasyImageNodes_LoadPromptsFromFolder": {"max_texts": "max_runs", "base_prompt": "prior_prompt"},
 }
 
 
-def _migrate_folder_limits(request):
+def _migrate_folder_inputs(request):
     # API prompts store inputs by name and bypass the canvas widget migration.
     for node in request.get("prompt", {}).values():
-        old_name = _LEGACY_FOLDER_LIMITS.get(node.get("class_type"))
+        renames = _FOLDER_INPUT_RENAMES.get(node.get("class_type"))
+        if not renames:
+            continue
         inputs = node.get("inputs", {})
-        if old_name and old_name in inputs:
-            inputs.setdefault("max_runs", inputs.pop(old_name))
+        for old_name, new_name in renames.items():
+            if old_name in inputs:
+                inputs.setdefault(new_name, inputs.pop(old_name))
     return request
 
 
 if hasattr(PromptServer, "instance"):
-    PromptServer.instance.add_on_prompt_handler(_migrate_folder_limits)
+    PromptServer.instance.add_on_prompt_handler(_migrate_folder_inputs)
 
 
 __all__ = [

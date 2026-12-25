@@ -667,7 +667,7 @@ class EasyImageNodesLoadPromptsFromFolder(io.ComfyNode):
             category=CATEGORY,
             description="Append one UTF-8 .txt file per run. Use Run Index Range to process the selected range without a job connection.",
             inputs=[
-                io.String.Input("base_prompt", optional=True, force_input=True),
+                io.String.Input("prior_prompt", optional=True, force_input=True, tooltip="Optional text to prepend to each file. Leave disconnected to use only the file contents."),
                 io.String.Input("folder", default="", tooltip="Absolute path or folder under ComfyUI input. Includes subfolders."),
                 io.Combo.Input("sort_order", options=list(SORT_ORDERS), default="ascending"),
                 io.Boolean.Input("append_comma", default=False, tooltip="End the combined prompt with a comma and one space."),
@@ -698,7 +698,7 @@ class EasyImageNodesLoadPromptsFromFolder(io.ComfyNode):
         start_index: int = 0,
         max_runs: int = 0,
         current_index: int = 0,
-        base_prompt: str = "",
+        prior_prompt: str = "",
     ) -> io.NodeOutput:
         root = _as_folder_path(folder)
         files = _list_folder_files(root, sort_order, {".txt"})
@@ -713,7 +713,7 @@ class EasyImageNodesLoadPromptsFromFolder(io.ComfyNode):
             raise RuntimeError(f"Save the prompt file as UTF-8: {path}") from exc
 
         separators = ", \t\r\n"
-        prefix = base_prompt.strip().rstrip(separators)
+        prefix = prior_prompt.strip().rstrip(separators)
         suffix = text.strip().lstrip(separators)
         prompt = ", ".join(part for part in (prefix, suffix) if part)
         if append_comma and prompt:

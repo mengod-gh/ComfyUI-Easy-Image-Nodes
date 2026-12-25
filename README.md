@@ -6,11 +6,10 @@ Languages: [English](#english) | [한국어](#한국어)
 
 ### Features
 
-- Load a single uploaded image along with its transparency, filename, and extension.
-- Load images individually from an uploaded folder and all its subfolders, including each image's transparency, filename, and extension.
-- Choose how many TXT files to load from a folder. The workflow runs automatically once per file.
+- Upload a single image and use it in your workflow along with its transparency mask, filename, and extension.
+- Upload a folder to load images in sequence from that folder and all its subfolders. Each image comes with its transparency mask, filename, and extension.
+- Upload a folder containing one or more TXT files and choose how many to process. The workflow runs automatically once per file.
 - Click `Run Index Range` to run the workflow once per image or TXT file and track progress on the node.
-- Save images using the same filename and extension as the uploaded originals.
 - Include EXIF metadata, such as positive and negative prompts, in saved images.
 
 ### Installation
@@ -27,8 +26,8 @@ These nodes were tested with ComfyUI Portable.
 
 ### Node: Easy Load Image
 
-Loads a single image.  
-Uploaded images are automatically copied to the `input` folder in your ComfyUI Portable installation.
+- Loads a single image.
+  - ComfyUI Portable automatically copies the uploaded image to its `input` folder.
 
 #### Inputs
 
@@ -47,18 +46,18 @@ Uploaded images are automatically copied to the `input` folder in your ComfyUI P
 
 ### Node: Easy Load Images From Folder
 
-Loads all images in a folder in order.  
-Use `choose folder to upload` to upload an entire folder to `input`, or enter an absolute path in `folder` to load it directly. Subfolders are detected automatically.
+- Loads images in order from a folder and its subfolders.
+- Click `choose folder to upload` to upload the entire folder to ComfyUI's `input` folder, or enter an absolute path in `folder` to load it directly. The node detects subfolders automatically.
 
 #### Inputs
 
 | Name | Description |
 | --- | --- |
-| `folder` | Enter the image folder's absolute path (for example `/home/user/Pictures/`) or a path relative to ComfyUI `input`, or select a folder using `choose folder to upload`. |
-| `sort_order` | Choose `ascending` or `descending` to load images in ascending or descending filename order. |
-| `auto_requeue` | Off by default. For the top **Run** button, enable this and connect `job` to Easy Save Image to queue the next image after each successful save. |
-| `start_index` | Sets which image to start processing from. Defaults to `0`. |
-| `max_runs` | Maximum number of workflow runs from `start_index`. The default `0` processes all remaining images. |
+| `folder` | Enter an absolute path (for example, `/home/user/Pictures/`) or a path relative to ComfyUI's `input` folder. You can also click `choose folder to upload` to select a folder. |
+| `sort_order` | Choose `ascending` or `descending` to sort images by filename. |
+| `auto_requeue` | Off by default. To process multiple images with ComfyUI's Run button (Ctrl+Enter), enable this option and connect `job` to Easy Save Image. Each successful save queues the next image. To run without a `job` connection, use `Run Index Range`. |
+| `start_index` | Sets the index of the first image to process. Defaults to `0`. |
+| `max_runs` | Sets how many times to run the workflow starting at `start_index`. The default `0` processes all remaining images. |
 
 #### Outputs
 
@@ -71,29 +70,29 @@ Use `choose folder to upload` to upload an entire folder to `input`, or enter an
 | `relative_path` | Path relative to the uploaded folder. The selected top-level folder name is omitted, and subfolders are preserved when saving under `output`. |
 | `job` | Internal job data used by Easy Save Image for `auto_requeue`. |
 
-Click **Run Index Range** on the node to process one image per run. It works without a `job` connection or `auto_requeue`. Keep the browser tab open. Each successful run queues the next image with the same settings and seed. **Stop After Current** lets the current run finish and stops the sequence. Errors and interruptions also stop the sequence.
+Click `Run Index Range` on the node to run the workflow once per image. You can leave `job` disconnected and `auto_requeue` off. (Keep the browser tab open while the workflow runs!) Each successful run queues the next image. Click `Stop After Current` to finish the current image without starting the next one.
 
-Leave `start_index` and `max_runs` at `0` to process the whole folder. With 10 images, `start_index=2` and `max_runs=3` process images 3 through 5. The counter and progress bar go from `Running 1 / 3 · File 3 / 10` to `Done 3 / 3 · File 5 / 10`.
+Leave both `start_index` and `max_runs` at `0` to process the entire folder. If the folder contains 10 images, setting `start_index=2` and `max_runs=3` processes images 3 through 5. The counter on the node's progress bar starts at `Running 1 / 3 · File 3 / 10` and ends at `Done 3 / 3 · File 5 / 10`.
 
 Connect `relative_path` to Easy Save Image's `filename` input to preserve the uploaded folder's structure under `output`. If you specify a `path` in Easy Save Image, the same structure is saved under `output/<specified path>/`.
 
 ### Node: Easy Load Prompts From Folder
 
-Connect a fixed prompt to `base_prompt`, then connect `prompt` to your prompt formatter or text encoder. The node joins the fixed prompt and one UTF-8 `.txt` file with a comma and a space. A multiline file counts as one prompt. An empty file uses only the fixed prompt.
+If you want to start each prompt with the same text, connect it to `prior_prompt`. Connect the `prompt` output to another prompt node to append more text, or connect it directly to a text encoder.
 
-Click **Run Index Range** on the node to start immediately. No `job` connection is required. Keep the browser tab open. Each successful workflow run queues the next file with the same settings and seed. Errors and interruptions stop the sequence. **Stop After Current** prevents further submissions and lets the current job finish.
+Click `Run Index Range` on the node to run the workflow once per TXT file. You can leave `job` disconnected and `auto_requeue` off. (Keep the browser tab open while the workflow runs!) Each successful run queues the contents of the next TXT file. Click `Stop After Current` to finish the current file without starting the next one.
 
 | Input | Description |
 | --- | --- |
-| `base_prompt` | Optional fixed text. Leave disconnected to use just the file contents. |
-| `folder` | Enter an absolute path or a path relative to ComfyUI `input`. Subfolders are included. Each use of `choose folder to upload` copies the TXT files into a separate folder under `input/easy_prompts/`. |
+| `prior_prompt` | Adds the supplied text before the contents of each TXT file. Leave this input disconnected to use only the file contents. |
+| `folder` | Enter an absolute path or a path relative to ComfyUI's `input` folder. Subfolders are included. Each time you click `choose folder to upload`, the node copies the TXT files into a new folder under `input/easy_prompts/`. |
 | `sort_order` | Sort by relative path in `ascending` (default) or `descending` order. Use names like `01.txt`, `02.txt`, and `10.txt` for numeric order. |
-| `append_comma` | Off by default. When enabled, ends a nonempty prompt with exactly one comma and one space (`, `) so you can append more text. |
-| `auto_requeue` | Applies only to the top **Run** button. With this setting on (default) and `job` connected to Easy Save Image, each successful save queues the next file. Otherwise **Run** processes only the first selected file. |
-| `start_index` | Zero-based position in the sorted list. Defaults to `0`. |
+| `append_comma` | Off by default. When enabled, adds a comma and a single space (`, `) after the text from each TXT file so you can append more text. |
+| `auto_requeue` | Applies only when you use ComfyUI's Run button (Ctrl+Enter). With this option enabled (the default) and `job` connected to Easy Save Image, each successful save queues the next file. If you turn it off or leave `job` disconnected, only the first file in the selected range is processed. |
+| `start_index` | Sets the starting position in the sorted list. The default `0` selects the first file. |
 | `max_runs` | Maximum number of workflow runs from `start_index`. The default `0` processes all remaining files. |
 
-With 10 files, `start_index=2` and `max_runs=3` run files 3 through 5. The counter starts at `Running 1 / 3 · File 3 / 10` and ends at `Done 3 / 3 · File 5 / 10`.
+If the folder contains 10 files, setting `start_index=2` and `max_runs=3` processes files 3 through 5. The counter starts at `Running 1 / 3 · File 3 / 10` and ends at `Done 3 / 3 · File 5 / 10`.
 
 ### Node: Easy Save Image
 
@@ -123,12 +122,11 @@ MIT License. See [LICENSE](LICENSE) for details.
 
 ### 주요 기능
 
-- 업로드한 단일 이미지의 투명 배경, 파일 이름, 확장자를 불러 올 수 있습니다. 
-- 폴더 경로를 업로드 해서 그 폴더를 기준으로 모든 하위 폴더의 이미지들까지 각각 개별로 투명 배경, 파일 이름, 확장자를 불러올 수 있습니다. 
-- 특정 폴더에 있는 여러개의 TXT 파일을 원하는 개수만큼 각각 불러와서 한 번씩 워크플로우를 자동으로 실행할 수 있습니다.
+- 단일 이미지를 업로드해서 해당 이미지와 투명 배경, 파일 이름, 확장자를 이용할 수 있습니다. 
+- 이미지들이 있는 폴더 경로를 업로드 해서 그 폴더를 기준으로 모든 하위 폴더의 이미지들까지 순차적으로 불러와서 각 이미지와 투명 배경, 파일 이름, 확장자를 이용할 수 있습니다. 
+- 1개 이상의 TXT 파일들이 있는 폴더 경로를 업로드해서 원하는 개수만큼 각각 불러와서 한 번씩 워크플로우를 자동으로 실행할 수 있습니다.
 - `Run Index Range` 버튼으로 자동으로 이미지나 TXT 파일마다 워크플로우를 한 번씩 실행하고 노드에서 진행 상황을 확인할 수 있습니다.
-- 업로드한 이미지와 동일한 이름, 확장자를 자동으로 인식해서 이미지를 저장할 수 있습니다.
-- 저장할 이미지의 EXIF 정보(긍정, 부정 프롬프트, 등)를 이미지 정보에 넣을 수 있습니다.
+- 저장할 이미지의 EXIF 정보(긍정 프롬프트, 부정 프롬프트, 등)를 이미지 정보에 넣을 수 있습니다.
 
 ### 설치 방법
 
@@ -144,8 +142,8 @@ ComfyUI Portable로 테스트 진행하였습니다.
 
 ### 노드: Easy Load Image
 
-단일 이미지를 불러옵니다.  
-업로드한 이미지는 ComfyUI Portable 폴더에 Input 폴더로 자동으로 복사되어 사용됩니다.
+- 단일 이미지를 불러옵니다.  
+  - 업로드한 이미지는 ComfyUI Portable 폴더에 Input 폴더로 자동으로 복사되어 사용됩니다.
 
 #### 입력
 
@@ -164,8 +162,8 @@ ComfyUI Portable로 테스트 진행하였습니다.
 
 ### 노드: Easy Load Images From Folder
 
-폴더에 있는 모든 이미지를 순서대로 불러옵니다.  
-`choose folder to upload` 버튼으로 폴더를 통째로 input 폴더에 업로드 하거나, 노드에 있는 `folder`에 절대경로를 입력해서 폴더를 로드합니다. (하위폴더들은 자동으로 인식합니다.)
+- 폴더에 있는 모든 이미지를 순서대로 불러옵니다. (하위 폴더 이미지 포함)
+- `choose folder to upload` 버튼으로 폴더를 통째로 input 폴더에 업로드 하거나, 노드에 있는 `folder`에 절대경로를 입력해서 폴더를 로드합니다. (하위 폴더들은 자동으로 인식합니다.)
 
 #### 입력
 
@@ -173,9 +171,9 @@ ComfyUI Portable로 테스트 진행하였습니다.
 | --- | --- |
 | `folder` | 업로드할 이미지들 폴더의 절대 경로(예: `/home/user/Pictures/`) 또는 ComfyUI input 폴더의 상대 경로를 입력하거나. `choose folder to upload` 버튼으로 경로를 선택합니다. |
 | `sort_order` | `ascending` 또는 `descending`로 이미지를 이름 기준으로 오름차순으로 읽을 지 내림차순으로 읽을 지 정할 수 있습니다. |
-| `auto_requeue` | 기본값은 꺼짐입니다. 상단 **Run** 버튼으로 반복하려면 이 옵션을 켜고 `job`을 Easy Save Image에 연결하세요. 저장에 성공할 때마다 다음 이미지를 실행합니다. |
-| `start_index` | 몇번째 이미지부터 처리하는 지 정합니다. 기본값은 `0`입니다. |
-| `max_runs` | `start_index`부터 워크플로우를 실행할 최대 횟수입니다. 기본값 `0`이면 마지막 이미지까지 처리합니다. |
+| `auto_requeue` | 기본값은 꺼짐입니다. ComfyUI 실행 버튼(Ctrl+Enter)으로 반복하려면 이 옵션을 켜고 `job`을 Easy Save Image에 연결하세요. 저장에 성공할 때마다 다음 이미지를 실행합니다. (`job`을 사용 안하고 반복하려면 `Run Index Range` 버튼을 사용하세요.) |
+| `start_index` | 몇 번째 이미지부터 처리하는지 정합니다. 기본값은 `0`입니다. |
+| `max_runs` | 설정한 `start_index`부터 워크플로우를 몇 번 반복할지 정합니다. 기본값 `0`이면 마지막 이미지까지 처리합니다. |
 
 #### 출력
 
@@ -188,7 +186,7 @@ ComfyUI Portable로 테스트 진행하였습니다.
 | `relative_path` | 업로드한 폴더의 상대 경로 정보가 들어가 있습니다. 선택한 최상위 폴더명은 제외되고 하위 폴더들은 output 폴더에 그대로 유지되어 저장됩니다. |
 | `job` | `auto_requeue`를 위해 Easy Save Image가 사용하는 내부 작업 데이터입니다. |
 
-노드의 **Run Index Range** 버튼을 누르면 `job` 연결이나 `auto_requeue` 설정 없이 이미지마다 워크플로우를 한 번씩 실행합니다. 실행하는 동안 브라우저 탭을 열어 두세요. 워크플로우가 성공할 때마다 같은 설정과 시드로 다음 이미지를 큐에 넣습니다. **Stop After Current**를 누르면 현재 작업은 마치고 다음 이미지부터 실행하지 않습니다. 오류가 나거나 실행을 중단해도 반복이 멈춥니다.
+노드의 `Run Index Range` 버튼을 누르면 `job` 연결이나 `auto_requeue`를 활성화 안해도 이미지마다 워크플로우를 한 번씩 실행합니다. (실행하는 동안 브라우저 탭을 닫으면 안됩니다!) 워크플로우가 성공할 때마다 다음 이미지를 큐에 넣습니다. `Stop After Current`를 누르면 현재 작업은 마치고 다음 이미지부터 실행하지 않습니다.
 
 전체 폴더를 처리하려면 `start_index`와 `max_runs`를 모두 `0`으로 두세요. 이미지 10개 중 `start_index=2`, `max_runs=3`으로 실행하면 3~5번째 이미지를 처리합니다. 노드에 진행 막대와 함께 표시되는 카운터는 `Running 1 / 3 · File 3 / 10`에서 시작해 `Done 3 / 3 · File 5 / 10`으로 끝납니다.
 
@@ -196,17 +194,17 @@ ComfyUI Portable로 테스트 진행하였습니다.
 
 ### 노드: Easy Load Prompts From Folder
 
-고정 프롬프트를 `base_prompt`에 연결하고 `prompt` 출력을 프롬프트 포매터나 텍스트 인코더에 연결하세요. 고정 프롬프트와 UTF-8 `.txt` 파일 한 개의 내용을 쉼표와 공백 한 칸으로 구분합니다. 여러 줄도 파일당 한 번만 실행하며, 빈 파일은 고정 프롬프트만 사용합니다.
+원하는 선행(또는 고정) 프롬프트가 있으면 `prior_prompt`에 연결하고 `prompt` 출력을 후행 프롬프트나 텍스트 인코딩 노드에 연결하세요. 
 
-노드의 **Run Index Range** 버튼을 누르면 `job` 연결 없이 바로 시작합니다. 실행하는 동안 브라우저 탭을 열어 두세요. 워크플로우가 성공할 때마다 같은 설정과 시드로 다음 파일을 큐에 넣습니다. 오류가 나거나 실행을 중단하면 반복이 멈춥니다. **Stop After Current**를 누르면 현재 작업은 마치고 다음 파일부터 실행하지 않습니다.
+노드의 `Run Index Range` 버튼을 누르면 `job` 연결이나 `auto_requeue`를 활성화 안해도 TXT 파일마다 워크플로우를 한 번씩 실행합니다. (실행하는 동안 브라우저 탭을 닫으면 안됩니다!) 워크플로우가 성공할 때마다 다음 TXT 파일 내용을 큐에 넣습니다. `Stop After Current`를 누르면 현재 작업은 마치고 다음 파일부터 실행하지 않습니다.
 
 | 입력 | 설명 |
 | --- | --- |
-| `base_prompt` | 매번 사용할 고정 프롬프트입니다. 연결하지 않으면 파일 내용만 사용합니다. |
+| `prior_prompt` | 선행(또는 고정) 프롬프트 내용을 TXT 파일 내용 앞에 붙입니다. 연결하지 않으면 TXT 파일 내용만 사용합니다. |
 | `folder` | 절대 경로나 ComfyUI `input` 기준 상대 경로를 입력합니다. 하위 폴더도 포함합니다. `choose folder to upload` 버튼을 쓰면 업로드할 때마다 `input/easy_prompts/` 아래에 별도 폴더를 만들어 TXT 파일을 복사합니다. |
 | `sort_order` | 상대 경로 기준 오름차순(`ascending`, 기본값) 또는 내림차순(`descending`)입니다. 숫자 순서로 실행하려면 `01.txt`, `02.txt`, `10.txt`처럼 자릿수를 맞추세요. |
-| `append_comma` | 기본값은 꺼짐입니다. 켜면 내용이 있는 프롬프트 끝에 쉼표와 공백 한 칸(`, `)을 한 번만 붙여 다음 텍스트를 바로 이어 쓸 수 있습니다. |
-| `auto_requeue` | 상단 **Run** 버튼을 사용할 때만 적용됩니다. 켜진 상태(기본값)에서 `job`을 Easy Save Image에 연결하면 저장에 성공할 때마다 다음 파일을 실행합니다. 끄거나 연결하지 않으면 선택 범위의 첫 파일만 처리합니다. |
+| `append_comma` | 기본값은 꺼짐입니다. 켜면 TXT 파일 내용 맨 마지막에 쉼표와 공백 한 칸(`, `)을 붙여서 후행 텍스트를 바로 이어 쓸 수 있습니다. |
+| `auto_requeue` | ComfyUI 실행 버튼(Ctrl+Enter)으로 사용할 때만 적용됩니다. 켜진 상태(기본값)에서 `job`을 Easy Save Image에 연결하면 저장에 성공할 때마다 다음 파일을 실행합니다. 끄거나 연결하지 않으면 선택 범위의 첫 파일만 처리합니다. |
 | `start_index` | 정렬된 목록에서 시작할 위치입니다. 기본값 `0`은 첫 번째 파일입니다. |
 | `max_runs` | `start_index`부터 워크플로우를 실행할 최대 횟수입니다. 기본값 `0`이면 마지막 파일까지 처리합니다. |
 
