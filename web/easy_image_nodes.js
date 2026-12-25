@@ -2,6 +2,11 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"]);
+const PROMPT_EXTENSIONS = new Set([".txt"]);
+const LEGACY_FOLDER_LIMITS = new Map([
+  ["EasyImageNodes_LoadImagesFromFolder", "max_images"],
+  ["EasyImageNodes_LoadPromptsFromFolder", "max_texts"],
+]);
 
 function chainCallback(object, property, callback) {
   if (!object) {
@@ -249,7 +254,7 @@ function addSingleImageUpload(node) {
   };
 }
 
-function addFolderUpload(node) {
+function addFolderUpload(node, isPromptFolder) {
   const folderWidget = getWidget(node, "folder");
   if (!folderWidget) {
     return;
@@ -274,9 +279,10 @@ function addFolderUpload(node) {
   });
 
   fileInput.onchange = async () => {
-    const files = [...(fileInput.files || [])].filter((file) => IMAGE_EXTENSIONS.has(extensionOf(file.name)));
+    const extensions = isPromptFolder ? PROMPT_EXTENSIONS : IMAGE_EXTENSIONS;
+    const files = [...(fileInput.files || [])].filter((file) => extensions.has(extensionOf(file.name)));
     if (files.length === 0) {
-      alert("No supported image files found in the selected folder.");
+      alert(`No supported files (${[...extensions].join(", ")}) found in the selected folder.`);
       return;
     }
 
@@ -287,18 +293,21 @@ function addFolderUpload(node) {
       return;
     }
 
+    // Keep files removed between prompt uploads out of the next run.
+    const prefix = isPromptFolder ? `easy_prompts/${Date.now()}/` : "";
     try {
       let uploaded = 0;
       for (const file of files) {
         const relativePath = file.webkitRelativePath || file.name;
         const slash = relativePath.lastIndexOf("/");
         const subfolder = slash >= 0 ? relativePath.slice(0, slash + 1) : topFolder + "/";
-        await uploadInputFile(file, subfolder, () => {
+        await uploadInputFile(file, prefix + subfolder, () => {
           uploaded += 1;
           node.progress = uploaded / files.length;
         });
       }
-      setWidgetValue(folderWidget, topFolder);
+      setWidgetValue(folderWidget, prefix + topFolder);
+      node.graph?.setDirtyCanvas(true, true);
     } catch (error) {
       alert(`Folder upload failed: ${error}`);
     } finally {
@@ -307,8 +316,171 @@ function addFolderUpload(node) {
   };
 }
 
+function addFolderControls(node, isPromptFolder) {
+  const runLabel = "Run Index Range";
+  const counter = document.createElement("div");
+  counter.textContent = "Ready";
+  counter.setAttribute("role", "status");
+  Object.assign(counter.style, {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    color: "var(--input-text, #ddd)",
+    fontSize: "12px",
+    fontVariantNumeric: "tabular-nums",
+    borderRadius: "4px",
+    whiteSpace: "nowrap",
+  });
+  node.addDOMWidget("folder_progress", "custom", counter, {
+    serialize: false,
+    hideOnZoom: false,
+    getMinHeight: () => 44,
+    getMaxHeight: () => 44,
+  });
+  let active = null;
+
+  function display(status, progress) {
+    let label = status;
+    if (progress) {
+      label += `  ${progress.current} / ${progress.total}`;
+      if (progress.total !== progress.files) {
+        label += `  ·  File ${progress.file} / ${progress.files}`;
+      }
+    }
+    counter.textContent = label;
+    const percent = progress ? (100 * progress.current) / progress.total : 0;
+    counter.style.background = `linear-gradient(to right, #398bd24d ${percent}%, transparent ${percent}%)`;
+    node.graph?.setDirtyCanvas(true, true);
+  }
+
+  function finish(status) {
+    active.controller.abort();
+    button.label = runLabel;
+    display(status, active.progress ?? active.pending);
+    active = null;
+  }
+
+  const button = addButton(node, runLabel, async () => {
+    if (active) {
+      finish("Stopped");
+      return;
+    }
+
+    const run = { controller: new AbortController() };
+    const { signal } = run.controller;
+    active = run;
+    button.label = "Stop After Current";
+    display("Queued");
+
+    function failed(error) {
+      if (signal.aborted) return;
+      finish("Failed");
+      alert(`${runLabel}\n${error.message || error}`);
+    }
+
+    try {
+      const prompt = await app.graphToPrompt();
+      if (signal.aborted) return;
+      const id = String(node.id);
+      const loader = prompt.output[id];
+      const connected = node.outputs.some((output, index) => output.type !== "EASY_IMAGE_JOB" && node.isOutputConnected(index));
+      if (loader?.class_type !== (node.comfyClass || node.type) || !connected) {
+        throw new Error("Connect a folder output to an active workflow.");
+      }
+      if (!loader.inputs.folder) throw new Error("Choose a folder first.");
+
+      // Only the clicked loader drives this run, even if another folder has job wired.
+      for (const item of Object.values(prompt.output)) {
+        if (LEGACY_FOLDER_LIMITS.has(item.class_type)) item.inputs.auto_requeue = false;
+      }
+      function enqueue() {
+        // Images use absolute indices, prompts count from start_index.
+        const previous = run.progress;
+        loader.inputs.current_index = (isPromptFolder ? previous?.current : previous?.file) ?? 0;
+        if (previous) {
+          // The next file can fail to load before its progress event arrives.
+          run.pending = { ...previous, current: previous.current + 1, file: previous.file + 1 };
+          run.progress = null;
+          display("Queued", run.pending);
+        }
+        run.request = api.queuePrompt(0, prompt).catch(failed);
+      }
+
+      async function onExecution({ type, detail }) {
+        // A fast workflow can emit events before the queue request returns its ID.
+        const request = run.request;
+        const queued = await request;
+        if (signal.aborted || request !== run.request || queued?.prompt_id !== detail?.prompt_id) return;
+        if (type === "executed") {
+          if (String(detail.node) !== id) return;
+          run.progress = detail.output?.easy_folder_progress?.[0];
+          display("Running", run.progress);
+          return;
+        }
+        if (type !== "execution_success") {
+          finish(type === "execution_interrupted" ? "Stopped" : "Failed");
+        } else if (run.progress?.current !== (run.pending?.current ?? 1)) {
+          failed(new Error("The folder node did not run. Check its output connection."));
+        } else if (run.progress.current < run.progress.total) {
+          enqueue();
+        } else {
+          finish("Done");
+        }
+      }
+
+      for (const type of ["executed", "execution_success", "execution_error", "execution_interrupted"]) {
+        api.addEventListener(type, onExecution, { signal });
+      }
+      api.addEventListener("reconnecting", () => finish("Disconnected"), { signal });
+      enqueue();
+    } catch (error) {
+      failed(error);
+    }
+  });
+
+  let folderPromptId;
+  function onFolderOutput({ detail }) {
+    const graph = node.graph;
+    if (!graph || detail.workflow_id !== graph.id || !detail.prompt_id) return;
+    if (String(detail.node) === String(node.id)) {
+      const progress = detail.output?.easy_folder_progress?.[0];
+      if (!progress) return;
+      // Only direct submissions and server requeues skip app.queuePrompt's workflow tracking.
+      if (active || progress.current > 1) folderPromptId = detail.prompt_id;
+      if (!active) display("Position", progress);
+      return;
+    }
+
+    if (detail.prompt_id !== folderPromptId || !detail.output?.images?.length) return;
+    const outputId = detail.display_node ?? detail.node;
+    if (graph === app.rootGraph) {
+      app.nodeOutputs[outputId] = detail.output;
+      graph.setDirtyCanvas(true, true);
+    } else {
+      // ComfyUI restores a background tab's outputs from its change tracker.
+      const owner = app.extensionManager.workflow.openWorkflows.find((workflow) => workflow.graph === graph);
+      if (owner?.changeTracker) {
+        owner.changeTracker.nodeOutputs ??= {};
+        owner.changeTracker.nodeOutputs[outputId] = detail.output;
+      }
+    }
+  }
+
+  chainCallback(node, "onAdded", () => api.addEventListener("executed", onFolderOutput));
+  chainCallback(node, "onRemoved", () => {
+    api.removeEventListener("executed", onFolderOutput);
+    if (active) finish("Stopped");
+  });
+}
+
 function isEasySaveImageNode(node) {
   return (node?.comfyClass || node?.type) === "EasyImageNodes_SaveImage";
+}
+
+function migrateRunLimit(values, oldLimit) {
+  if (!values || !Object.hasOwn(values, oldLimit)) return;
+  values.max_runs ??= values[oldLimit];
+  delete values[oldLimit];
 }
 
 function migrateFolderOutputs(node) {
@@ -354,6 +526,33 @@ function migrateSaveImageSlots(node) {
 
 app.registerExtension({
   name: "ComfyUI.EasyImageNodes.Uploads",
+  setup() {
+    // API JSON imports skip beforeConfigureGraph and discard unknown widget names.
+    const loadApiJson = app.loadApiJson;
+    app.loadApiJson = function (prompt, ...args) {
+      for (const node of Object.values(prompt)) {
+        const oldLimit = LEGACY_FOLDER_LIMITS.get(node?.class_type);
+        if (oldLimit) migrateRunLimit(node.inputs, oldLimit);
+      }
+      return loadApiJson.call(this, prompt, ...args);
+    };
+  },
+  beforeConfigureGraph(workflow) {
+    // Restore named values and links before LiteGraph matches inputs to slots.
+    for (const graph of [workflow, ...(workflow.definitions?.subgraphs ?? [])]) {
+      for (const node of graph.nodes ?? []) {
+        const oldLimit = LEGACY_FOLDER_LIMITS.get(node.type);
+        if (!oldLimit) continue;
+        migrateRunLimit(node.widgets_values_named, oldLimit);
+        migrateRunLimit(node.widgets_values, oldLimit);
+        const limit = node.inputs?.find((input) => input.name === oldLimit);
+        if (limit) {
+          limit.name = "max_runs";
+          if (limit.widget) limit.widget.name = "max_runs";
+        }
+      }
+    }
+  },
   async beforeRegisterNodeDef(nodeType, nodeData) {
     if (nodeData?.name === "EasyImageNodes_LoadImage") {
       chainCallback(nodeType.prototype, "onNodeCreated", function () {
@@ -361,7 +560,8 @@ app.registerExtension({
       });
     }
 
-    if (nodeData?.name === "EasyImageNodes_LoadImagesFromFolder") {
+    if (LEGACY_FOLDER_LIMITS.has(nodeData?.name)) {
+      const isPromptFolder = nodeData.name === "EasyImageNodes_LoadPromptsFromFolder";
       chainCallback(nodeType.prototype, "onNodeCreated", function () {
         const currentIndexWidget = getWidget(this, "current_index");
         if (currentIndexWidget) {
@@ -369,7 +569,8 @@ app.registerExtension({
           currentIndexWidget.type = "converted-widget";
           currentIndexWidget.computeSize = () => [0, -4];
         }
-        addFolderUpload(this);
+        addFolderUpload(this, isPromptFolder);
+        addFolderControls(this, isPromptFolder);
       });
     }
 

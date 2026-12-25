@@ -16,6 +16,8 @@ from PIL.PngImagePlugin import PngInfo
 import comfy.model_management
 import folder_paths
 from comfy.cli_args import args
+from comfy_api.latest import io
+from comfy_execution.utils import get_executing_context
 
 
 CATEGORY = "Easy Image Nodes"
@@ -47,10 +49,10 @@ def _as_folder_path(folder: str) -> Path:
     return _as_input_path(_clean_relative_path(folder, "folder"))
 
 
-def _as_folder_image_path(root: Path, relative_path: str) -> Path:
+def _as_folder_file_path(root: Path, relative_path: str) -> Path:
     path = (root / relative_path).resolve()
     if not path.is_relative_to(root):
-        raise RuntimeError(f"Image path escapes the selected folder: {relative_path}")
+        raise RuntimeError(f"File path escapes the selected folder: {relative_path}")
     return path
 
 
@@ -315,18 +317,30 @@ def _replace_path_extension(relative_path: str, extension: str) -> str:
     return path.as_posix()
 
 
-def _list_folder_images(root: Path, sort_order: str = "ascending") -> list[str]:
+def _list_folder_files(root: Path, sort_order: str, extensions: set[str]) -> list[str]:
     if not root.is_dir():
         raise RuntimeError(f"Folder does not exist: {root}")
 
     files: list[str] = []
     for path in root.rglob("*"):
-        if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS:
+        if path.suffix.lower() in extensions and path.is_file():
             files.append(path.relative_to(root).as_posix())
-    files.sort(key=lambda item: item.casefold(), reverse=_normalize_sort_order(sort_order) == "descending")
+    files.sort(key=lambda item: (item.casefold(), item), reverse=_normalize_sort_order(sort_order) == "descending")
     if not files:
-        raise RuntimeError(f"No supported images found in folder: {root}")
+        raise RuntimeError(f"No supported files ({', '.join(sorted(extensions))}) found in folder: {root}")
     return files
+
+
+def _folder_progress(file_count: int, start_index: int, max_runs: int, file_index: int) -> dict[str, int]:
+    if not 0 <= start_index < file_count:
+        raise RuntimeError(f"start_index {start_index} is outside folder range 0..{file_count - 1}.")
+    if max_runs < 0:
+        raise RuntimeError("max_runs must be 0 or greater.")
+    remaining = file_count - start_index
+    total = min(remaining, max_runs) if max_runs else remaining
+    if not start_index <= file_index < start_index + total:
+        raise RuntimeError(f"File index {file_index} is outside the selected range {start_index}..{start_index + total - 1}.")
+    return {"current": file_index - start_index + 1, "total": total, "file": file_index + 1, "files": file_count}
 
 
 def _load_image_tensor(path: Path) -> tuple[torch.Tensor, torch.Tensor]:
@@ -476,18 +490,20 @@ def _requeue_next(job: dict) -> None:
     next_index = int(job["index"]) + 1
     total = int(job["total"])
     start_index = int(job.get("start_index", 0))
-    max_images = int(job.get("max_images", 0))
+    max_runs = int(job.get("max_runs", 0))
     if next_index >= total:
         return
-    if max_images > 0 and next_index >= start_index + max_images:
+    if max_runs > 0 and next_index >= start_index + max_runs:
         return
 
     queue = server.PromptServer.instance.prompt_queue
     running = queue.currently_running
-    if not running:
+    for run_id, value in running.items():
+        if len(running) == 1 or value[1] == get_executing_context().prompt_id:
+            break
+    else:
         return
 
-    run_id, value = next(iter(running.items()))
     node_id = str(job["node_id"])
     guard_key = (run_id, node_id, next_index)
     if guard_key in _requeued_runs:
@@ -566,9 +582,9 @@ class EasyImageNodesLoadImagesFromFolder:
             "required": {
                 "folder": ("STRING", {"default": "", "multiline": False, "tooltip": "Absolute folder path on the ComfyUI server, or a path relative to ComfyUI input."}),
                 "sort_order": (list(SORT_ORDERS), {"default": "ascending"}),
-                "auto_requeue": ("BOOLEAN", {"default": False}),
-                "start_index": ("INT", {"default": 0, "min": 0, "max": 1_000_000}),
-                "max_images": ("INT", {"default": 0, "min": 0, "max": 1_000_000}),
+                "auto_requeue": ("BOOLEAN", {"default": False, "tooltip": "Only for normal Run with job connected to Easy Save Image. Run Index Range works independently."}),
+                "start_index": ("INT", {"default": 0, "min": 0, "max": 1_000_000, "tooltip": "First file in sorted order, starting at 0."}),
+                "max_runs": ("INT", {"default": 0, "min": 0, "max": 1_000_000, "tooltip": "Maximum workflow runs. 0 means all remaining files."}),
                 "current_index": ("INT", {"default": 0, "min": 0, "max": 1_000_000, "advanced": True}),
             },
             "hidden": {
@@ -587,24 +603,17 @@ class EasyImageNodesLoadImagesFromFolder:
         sort_order: str = "ascending",
         auto_requeue: bool = False,
         start_index: int = 0,
-        max_images: int = 0,
+        max_runs: int = 0,
         current_index: int = 0,
         unique_id=None,
     ):
         root = _as_folder_path(folder)
-        files = _list_folder_images(root, sort_order)
-        effective_index = max(int(start_index), int(current_index))
-        if effective_index >= len(files):
-            raise RuntimeError(
-                f"Image index {effective_index} is outside folder range 0..{len(files) - 1}."
-            )
-        if max_images > 0 and effective_index >= int(start_index) + int(max_images):
-            raise RuntimeError(
-                f"Image index {effective_index} is outside max_images limit from start_index {start_index}."
-            )
+        files = _list_folder_files(root, sort_order, IMAGE_EXTENSIONS)
+        effective_index = max(start_index, current_index)
+        progress = _folder_progress(len(files), start_index, max_runs, effective_index)
 
         relative_path = files[effective_index]
-        path = _as_folder_image_path(root, relative_path)
+        path = _as_folder_file_path(root, relative_path)
         _, filename, extension, clean_path = _path_metadata(relative_path)
         image_tensor, mask_tensor = _load_image_tensor(path)
         job = {
@@ -614,40 +623,19 @@ class EasyImageNodesLoadImagesFromFolder:
             "sort_order": _normalize_sort_order(sort_order),
             "index": effective_index,
             "total": len(files),
-            "start_index": int(start_index),
-            "max_images": int(max_images),
+            "start_index": start_index,
+            "max_runs": max_runs,
             "auto_requeue": bool(auto_requeue),
         }
-        return (
-            image_tensor,
-            mask_tensor,
-            filename,
-            extension,
-            clean_path,
-            job,
-        )
+        return {
+            "result": (image_tensor, mask_tensor, filename, extension, clean_path, job),
+            "ui": {"easy_folder_progress": [progress]},
+        }
 
     @classmethod
-    def IS_CHANGED(
-        cls,
-        folder: str,
-        sort_order: str = "ascending",
-        auto_requeue: bool = False,
-        start_index: int = 0,
-        max_images: int = 0,
-        current_index: int = 0,
-        unique_id=None,
-    ):
-        try:
-            root = _as_folder_path(folder)
-            files = _list_folder_images(root, sort_order)
-            effective_index = max(int(start_index), int(current_index))
-            if effective_index >= len(files):
-                return "invalid"
-            path = _as_folder_image_path(root, files[effective_index])
-            return f"{_normalize_sort_order(sort_order)}:{effective_index}:{_hash_file(path)}"
-        except Exception:
-            return "invalid"
+    def IS_CHANGED(cls, **kwargs):
+        # Running the same selection again must still emit progress and save each image.
+        return get_executing_context().prompt_id
 
     @classmethod
     def VALIDATE_INPUTS(
@@ -655,20 +643,89 @@ class EasyImageNodesLoadImagesFromFolder:
         folder: str,
         sort_order: str = "ascending",
         start_index: int = 0,
-        max_images: int = 0,
+        max_runs: int = 0,
         current_index: int = 0,
         **kwargs,
     ):
+        if None in (folder, sort_order, start_index, max_runs, current_index):
+            # Linked inputs are only available at execution time.
+            return True
         try:
-            files = _list_folder_images(_as_folder_path(folder), sort_order)
-            effective_index = max(int(start_index), int(current_index))
-            if effective_index >= len(files):
-                return f"Image index {effective_index} is outside folder range 0..{len(files) - 1}."
-            if max_images > 0 and effective_index >= int(start_index) + int(max_images):
-                return f"Image index {effective_index} is outside max_images limit from start_index {start_index}."
+            files = _list_folder_files(_as_folder_path(folder), sort_order, IMAGE_EXTENSIONS)
+            _folder_progress(len(files), start_index, max_runs, max(start_index, current_index))
         except Exception as exc:
             return str(exc)
         return True
+
+
+class EasyImageNodesLoadPromptsFromFolder(io.ComfyNode):
+    @classmethod
+    def define_schema(cls) -> io.Schema:
+        return io.Schema(
+            node_id="EasyImageNodes_LoadPromptsFromFolder",
+            display_name="Easy Load Prompts From Folder",
+            category=CATEGORY,
+            description="Append one UTF-8 .txt file per run. Use Run Index Range to process the selected range without a job connection.",
+            inputs=[
+                io.String.Input("base_prompt", optional=True, force_input=True),
+                io.String.Input("folder", default="", tooltip="Absolute path or folder under ComfyUI input. Includes subfolders."),
+                io.Combo.Input("sort_order", options=list(SORT_ORDERS), default="ascending"),
+                io.Boolean.Input("append_comma", default=False, tooltip="End the combined prompt with a comma and one space."),
+                io.Boolean.Input("auto_requeue", default=True, tooltip="Only for normal Run with job connected to Easy Save Image. Run Index Range works independently."),
+                io.Int.Input("start_index", default=0, min=0, max=1_000_000, optional=True, tooltip="First file in sorted order, starting at 0."),
+                io.Int.Input("max_runs", default=0, min=0, max=1_000_000, optional=True, tooltip="Maximum workflow runs. 0 means all remaining files."),
+                io.Int.Input("current_index", default=0, min=0, optional=True, advanced=True),
+            ],
+            hidden=[io.Hidden.unique_id],
+            outputs=[
+                io.String.Output("prompt"),
+                io.Custom("EASY_IMAGE_JOB").Output("job"),
+            ],
+        )
+
+    @classmethod
+    def fingerprint_inputs(cls, **kwargs):
+        # A fresh queue must run the loader and save node even when the prompts match.
+        return get_executing_context().prompt_id
+
+    @classmethod
+    def execute(
+        cls,
+        folder: str,
+        sort_order: str = "ascending",
+        append_comma: bool = False,
+        auto_requeue: bool = True,
+        start_index: int = 0,
+        max_runs: int = 0,
+        current_index: int = 0,
+        base_prompt: str = "",
+    ) -> io.NodeOutput:
+        root = _as_folder_path(folder)
+        files = _list_folder_files(root, sort_order, {".txt"})
+        file_index = start_index + current_index
+        progress = _folder_progress(len(files), start_index, max_runs, file_index)
+        path = _as_folder_file_path(root, files[file_index])
+        if path.suffix.lower() != ".txt":
+            raise RuntimeError(f"Expected a .txt file: {path}")
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise RuntimeError(f"Save the prompt file as UTF-8: {path}") from exc
+
+        separators = ", \t\r\n"
+        prefix = base_prompt.strip().rstrip(separators)
+        suffix = text.strip().lstrip(separators)
+        prompt = ", ".join(part for part in (prefix, suffix) if part)
+        if append_comma and prompt:
+            prompt = prompt.rstrip(separators) + ", "
+
+        job = {
+            "node_id": cls.hidden.unique_id,
+            "index": current_index,
+            "total": progress["total"],
+            "auto_requeue": auto_requeue,
+        }
+        return io.NodeOutput(prompt, job, ui={"easy_folder_progress": [progress]})
 
 
 class EasyImageNodesSaveImage:

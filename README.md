@@ -8,9 +8,10 @@ Languages: [English](#english) | [한국어](#한국어)
 
 - Load a single uploaded image along with its transparency, filename, and extension.
 - Load images individually from an uploaded folder and all its subfolders, including each image's transparency, filename, and extension.
+- Choose how many TXT files to load from a folder. The workflow runs automatically once per file.
+- Click `Run Index Range` to run the workflow once per image or TXT file and track progress on the node.
 - Save images using the same filename and extension as the uploaded originals.
 - Include EXIF metadata, such as positive and negative prompts, in saved images.
-- Supports the output formats used by existing image save nodes.
 
 ### Installation
 
@@ -22,7 +23,7 @@ git clone https://github.com/mengod-gh/ComfyUI-Easy-Image-Nodes.git
 ```
 
 Restart ComfyUI after installation.  
-This has only been tested with ComfyUI Portable.
+These nodes were tested with ComfyUI Portable.
 
 ### Node: Easy Load Image
 
@@ -55,9 +56,9 @@ Use `choose folder to upload` to upload an entire folder to `input`, or enter an
 | --- | --- |
 | `folder` | Enter the image folder's absolute path (for example `/home/user/Pictures/`) or a path relative to ComfyUI `input`, or select a folder using `choose folder to upload`. |
 | `sort_order` | Choose `ascending` or `descending` to load images in ascending or descending filename order. |
-| `auto_requeue` | When enabled, automatically loads the next image once processing finishes. Connect `job` to Easy Save Image. |
+| `auto_requeue` | Off by default. For the top **Run** button, enable this and connect `job` to Easy Save Image to queue the next image after each successful save. |
 | `start_index` | Sets which image to start processing from. Defaults to `0`. |
-| `max_images` | Maximum number of images to process from `start_index`. `0` means no limit. |
+| `max_runs` | Maximum number of workflow runs from `start_index`. The default `0` processes all remaining images. |
 
 #### Outputs
 
@@ -70,8 +71,29 @@ Use `choose folder to upload` to upload an entire folder to `input`, or enter an
 | `relative_path` | Path relative to the uploaded folder. The selected top-level folder name is omitted, and subfolders are preserved when saving under `output`. |
 | `job` | Internal job data used by Easy Save Image for `auto_requeue`. |
 
-To process the whole folder, enable `auto_requeue`, connect `job` to Easy Save Image, and leave `start_index` and `max_images` at `0`. Queue once; each successful save queues the next image until the folder ends. Connecting `job` alone does not enable looping.  
+Click **Run Index Range** on the node to process one image per run. It works without a `job` connection or `auto_requeue`. Keep the browser tab open. Each successful run queues the next image with the same settings and seed. **Stop After Current** lets the current run finish and stops the sequence. Errors and interruptions also stop the sequence.
+
+Leave `start_index` and `max_runs` at `0` to process the whole folder. With 10 images, `start_index=2` and `max_runs=3` process images 3 through 5. The counter and progress bar go from `Running 1 / 3 · File 3 / 10` to `Done 3 / 3 · File 5 / 10`.
+
 Connect `relative_path` to Easy Save Image's `filename` input to preserve the uploaded folder's structure under `output`. If you specify a `path` in Easy Save Image, the same structure is saved under `output/<specified path>/`.
+
+### Node: Easy Load Prompts From Folder
+
+Connect a fixed prompt to `base_prompt`, then connect `prompt` to your prompt formatter or text encoder. The node joins the fixed prompt and one UTF-8 `.txt` file with a comma and a space. A multiline file counts as one prompt. An empty file uses only the fixed prompt.
+
+Click **Run Index Range** on the node to start immediately. No `job` connection is required. Keep the browser tab open. Each successful workflow run queues the next file with the same settings and seed. Errors and interruptions stop the sequence. **Stop After Current** prevents further submissions and lets the current job finish.
+
+| Input | Description |
+| --- | --- |
+| `base_prompt` | Optional fixed text. Leave disconnected to use just the file contents. |
+| `folder` | Enter an absolute path or a path relative to ComfyUI `input`. Subfolders are included. Each use of `choose folder to upload` copies the TXT files into a separate folder under `input/easy_prompts/`. |
+| `sort_order` | Sort by relative path in `ascending` (default) or `descending` order. Use names like `01.txt`, `02.txt`, and `10.txt` for numeric order. |
+| `append_comma` | Off by default. When enabled, ends a nonempty prompt with exactly one comma and one space (`, `) so you can append more text. |
+| `auto_requeue` | Applies only to the top **Run** button. With this setting on (default) and `job` connected to Easy Save Image, each successful save queues the next file. Otherwise **Run** processes only the first selected file. |
+| `start_index` | Zero-based position in the sorted list. Defaults to `0`. |
+| `max_runs` | Maximum number of workflow runs from `start_index`. The default `0` processes all remaining files. |
+
+With 10 files, `start_index=2` and `max_runs=3` run files 3 through 5. The counter starts at `Running 1 / 3 · File 3 / 10` and ends at `Done 3 / 3 · File 5 / 10`.
 
 ### Node: Easy Save Image
 
@@ -91,7 +113,7 @@ Both `filename` and `path` support ComfyUI's standard filename formatting.
 | `negative` | When `exif_enabled` is on, stores the specified negative prompt in the image's EXIF metadata. |
 | `extension` | Optional extension input. Connect the image loader's `extension` output to preserve the original format. Use PNG or WebP to preserve metadata for large workflows. |
 | `mask` | Applies the original image's transparency when saving. |
-| `job` | Connect the folder loader's `job` output here when using `auto_requeue`. To process all images in sequence, connect this input and enable `auto_requeue` in Easy Load Images From Folder. |
+| `job` | Connect the `job` output from Easy Load Images From Folder or Easy Load Prompts From Folder and enable `auto_requeue` on that node. |
 
 ### License
 
@@ -103,9 +125,10 @@ MIT License. See [LICENSE](LICENSE) for details.
 
 - 업로드한 단일 이미지의 투명 배경, 파일 이름, 확장자를 불러 올 수 있습니다. 
 - 폴더 경로를 업로드 해서 그 폴더를 기준으로 모든 하위 폴더의 이미지들까지 각각 개별로 투명 배경, 파일 이름, 확장자를 불러올 수 있습니다. 
+- 특정 폴더에 있는 여러개의 TXT 파일을 원하는 개수만큼 각각 불러와서 한 번씩 워크플로우를 자동으로 실행할 수 있습니다.
+- `Run Index Range` 버튼으로 자동으로 이미지나 TXT 파일마다 워크플로우를 한 번씩 실행하고 노드에서 진행 상황을 확인할 수 있습니다.
 - 업로드한 이미지와 동일한 이름, 확장자를 자동으로 인식해서 이미지를 저장할 수 있습니다.
 - 저장할 이미지의 EXIF 정보(긍정, 부정 프롬프트, 등)를 이미지 정보에 넣을 수 있습니다.
-- 기존 이미지 저장 노드들이 지원하는 저장포맷을 그대로 사용 할 수 있습니다.
 
 ### 설치 방법
 
@@ -117,7 +140,7 @@ git clone https://github.com/mengod-gh/ComfyUI-Easy-Image-Nodes.git
 ```
 
 설치 후 ComfyUI를 재시작하세요.  
-ComfyUI Portable에서만 정상 작동 여부 확인을 하였습니다.
+ComfyUI Portable로 테스트 진행하였습니다.
 
 ### 노드: Easy Load Image
 
@@ -150,9 +173,9 @@ ComfyUI Portable에서만 정상 작동 여부 확인을 하였습니다.
 | --- | --- |
 | `folder` | 업로드할 이미지들 폴더의 절대 경로(예: `/home/user/Pictures/`) 또는 ComfyUI input 폴더의 상대 경로를 입력하거나. `choose folder to upload` 버튼으로 경로를 선택합니다. |
 | `sort_order` | `ascending` 또는 `descending`로 이미지를 이름 기준으로 오름차순으로 읽을 지 내림차순으로 읽을 지 정할 수 있습니다. |
-| `auto_requeue` | 활성화하면 이미지 작업 완료 후 자동으로 다음 이미지를 로드합니다. `job`을 Easy Save Image에 연결해야 합니다. |
+| `auto_requeue` | 기본값은 꺼짐입니다. 상단 **Run** 버튼으로 반복하려면 이 옵션을 켜고 `job`을 Easy Save Image에 연결하세요. 저장에 성공할 때마다 다음 이미지를 실행합니다. |
 | `start_index` | 몇번째 이미지부터 처리하는 지 정합니다. 기본값은 `0`입니다. |
-| `max_images` | `start_index`부터 처리할 최대 이미지 수입니다. `0`이면 제한이 없습니다. |
+| `max_runs` | `start_index`부터 워크플로우를 실행할 최대 횟수입니다. 기본값 `0`이면 마지막 이미지까지 처리합니다. |
 
 #### 출력
 
@@ -165,8 +188,29 @@ ComfyUI Portable에서만 정상 작동 여부 확인을 하였습니다.
 | `relative_path` | 업로드한 폴더의 상대 경로 정보가 들어가 있습니다. 선택한 최상위 폴더명은 제외되고 하위 폴더들은 output 폴더에 그대로 유지되어 저장됩니다. |
 | `job` | `auto_requeue`를 위해 Easy Save Image가 사용하는 내부 작업 데이터입니다. |
 
-전체 폴더를 처리하려면 `auto_requeue`를 켜고 `job`을 Easy Save Image에 연결한 뒤, `start_index`, `max_images`를 `0`으로 두세요. 한 번 실행하면 저장 성공 후 다음 이미지를 자동으로 큐에 넣고 마지막 이미지에서 멈춥니다. `job` 연결만으로는 반복이 활성화되지 않습니다.  
+노드의 **Run Index Range** 버튼을 누르면 `job` 연결이나 `auto_requeue` 설정 없이 이미지마다 워크플로우를 한 번씩 실행합니다. 실행하는 동안 브라우저 탭을 열어 두세요. 워크플로우가 성공할 때마다 같은 설정과 시드로 다음 이미지를 큐에 넣습니다. **Stop After Current**를 누르면 현재 작업은 마치고 다음 이미지부터 실행하지 않습니다. 오류가 나거나 실행을 중단해도 반복이 멈춥니다.
+
+전체 폴더를 처리하려면 `start_index`와 `max_runs`를 모두 `0`으로 두세요. 이미지 10개 중 `start_index=2`, `max_runs=3`으로 실행하면 3~5번째 이미지를 처리합니다. 노드에 진행 막대와 함께 표시되는 카운터는 `Running 1 / 3 · File 3 / 10`에서 시작해 `Done 3 / 3 · File 5 / 10`으로 끝납니다.
+
 `relative_path`을 Easy Save Image 노드의 `filename`에 연결하면 output 폴더 기준, 업로드한 폴더랑 동일한 구조로 저장됩니다. 만약 Easy Save Image 노드의 `path`에 원하는 경로를 지정해주면 `output/<지정한 경로>/`에 똑같이 저장됩니다.
+
+### 노드: Easy Load Prompts From Folder
+
+고정 프롬프트를 `base_prompt`에 연결하고 `prompt` 출력을 프롬프트 포매터나 텍스트 인코더에 연결하세요. 고정 프롬프트와 UTF-8 `.txt` 파일 한 개의 내용을 쉼표와 공백 한 칸으로 구분합니다. 여러 줄도 파일당 한 번만 실행하며, 빈 파일은 고정 프롬프트만 사용합니다.
+
+노드의 **Run Index Range** 버튼을 누르면 `job` 연결 없이 바로 시작합니다. 실행하는 동안 브라우저 탭을 열어 두세요. 워크플로우가 성공할 때마다 같은 설정과 시드로 다음 파일을 큐에 넣습니다. 오류가 나거나 실행을 중단하면 반복이 멈춥니다. **Stop After Current**를 누르면 현재 작업은 마치고 다음 파일부터 실행하지 않습니다.
+
+| 입력 | 설명 |
+| --- | --- |
+| `base_prompt` | 매번 사용할 고정 프롬프트입니다. 연결하지 않으면 파일 내용만 사용합니다. |
+| `folder` | 절대 경로나 ComfyUI `input` 기준 상대 경로를 입력합니다. 하위 폴더도 포함합니다. `choose folder to upload` 버튼을 쓰면 업로드할 때마다 `input/easy_prompts/` 아래에 별도 폴더를 만들어 TXT 파일을 복사합니다. |
+| `sort_order` | 상대 경로 기준 오름차순(`ascending`, 기본값) 또는 내림차순(`descending`)입니다. 숫자 순서로 실행하려면 `01.txt`, `02.txt`, `10.txt`처럼 자릿수를 맞추세요. |
+| `append_comma` | 기본값은 꺼짐입니다. 켜면 내용이 있는 프롬프트 끝에 쉼표와 공백 한 칸(`, `)을 한 번만 붙여 다음 텍스트를 바로 이어 쓸 수 있습니다. |
+| `auto_requeue` | 상단 **Run** 버튼을 사용할 때만 적용됩니다. 켜진 상태(기본값)에서 `job`을 Easy Save Image에 연결하면 저장에 성공할 때마다 다음 파일을 실행합니다. 끄거나 연결하지 않으면 선택 범위의 첫 파일만 처리합니다. |
+| `start_index` | 정렬된 목록에서 시작할 위치입니다. 기본값 `0`은 첫 번째 파일입니다. |
+| `max_runs` | `start_index`부터 워크플로우를 실행할 최대 횟수입니다. 기본값 `0`이면 마지막 파일까지 처리합니다. |
+
+파일 10개 중 `start_index=2`, `max_runs=3`으로 실행하면 3~5번째 파일을 처리합니다. 카운터는 `Running 1 / 3 · File 3 / 10`에서 시작해 `Done 3 / 3 · File 5 / 10`으로 끝납니다.
 
 ### 노드: Easy Save Image
 
@@ -186,7 +230,7 @@ ComfyUI Portable에서만 정상 작동 여부 확인을 하였습니다.
 | `negative` | `exif_enabled`가 켜져 있을 때 EXIF 정보에 negative prompt (부정 프롬프트)를 지정한 값으로 저장합니다. |
 | `extension` | 선택 확장자 입력입니다. 이미지 로더의 `extension`을 연결하면 원본 포맷을 유지할 수 있습니다. 용량이 큰 워크플로우의 메타데이터까지 보존하려면 PNG 또는 WebP를 사용하세요. |
 | `mask` | 저장 시 원본 이미지의 투명 배경 부분을 적용합니다. |
-| `job` | `auto_requeue`를 사용할 때 폴더 로더의 `job` 출력을 여기에 연결합니다. 이 부분을 연결하고 Easy Load Images From Folder의 `auto_requeue`을 활성화 해야 모든 이미지를 반복해서 로드합니다. |
+| `job` | Easy Load Images From Folder 또는 Easy Load Prompts From Folder의 `job` 출력을 연결하고 해당 노드에서 `auto_requeue`를 켜세요. |
 
 ### 라이선스
 
