@@ -565,6 +565,11 @@ app.registerExtension({
     if (FOLDER_INPUT_RENAMES.has(nodeData?.name)) {
       const isPromptFolder = nodeData.name === "EasyImageNodes_LoadPromptsFromFolder";
       chainCallback(nodeType.prototype, "onNodeCreated", function () {
+        if (isPromptFolder) {
+          // Bypass prefers the STRING at slot 0, which otherwise belongs to the folder widget.
+          const index = this.findInputSlot("prior_prompt");
+          if (index > 0) this.inputs.unshift(...this.inputs.splice(index, 1));
+        }
         const currentIndexWidget = getWidget(this, "current_index");
         if (currentIndexWidget) {
           currentIndexWidget.hidden = true;
