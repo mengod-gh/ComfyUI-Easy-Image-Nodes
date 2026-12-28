@@ -188,10 +188,21 @@ function addInputImagePreview(node, imageWidget) {
   updatePreview(buildInputViewUrl(imageWidget.value));
 }
 
+function savePromptSize(width) {
+  // Match the Nodes 2.0 textarea's 24px label, two lines at 1.5em and 8px padding.
+  const fontSize = app.extensionManager.setting.get("Comfy.TextareaWidget.FontSize") ?? 10;
+  return [width, 32 + 3 * fontSize];
+}
+
 function addOutputImagePreview(node) {
-  // Keep the prompt fields from taking all the extra height when the node grows.
   for (const name of ["positive", "negative"]) {
-    getWidget(node, name).options.getMaxHeight = () => 80;
+    const widget = getWidget(node, name);
+    if (globalThis.LiteGraph?.vueNodesMode) {
+      // Growable rows make Nodes 2.0 add the preview height again on first output.
+      widget.computeSize = savePromptSize;
+    } else {
+      widget.options.getMaxHeight = () => 80;
+    }
   }
 
   // Nodes 2.0 renders saved images itself. Only the classic canvas needs our preview.
@@ -560,6 +571,16 @@ function migrateSaveImageSlots(node) {
 app.registerExtension({
   name: "ComfyUI.EasyImageNodes.Uploads",
   setup() {
+    // Match the native Nodes 2.0 preview (220px plus its 8px top margin).
+    const style = document.createElement("style");
+    style.textContent = `
+      [data-node-type="EasyImageNodes_SaveImage"] [data-part="node-body"]:not(:has(> [data-media-region]))::after {
+        content: "";
+        flex: 0 0 228px;
+      }
+    `;
+    document.head.appendChild(style);
+
     // API JSON imports skip beforeConfigureGraph and discard unknown widget names.
     const loadApiJson = app.loadApiJson;
     app.loadApiJson = function (prompt, ...args) {
