@@ -1,0 +1,13 @@
+[project]
+name = "easy-image-nodes"
+version = "1.0.0"
+description = "Load images and text prompts from folders, run selected file ranges, and save images with prompt metadata."
+license = { file = "LICENSE" }
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/mengod-gh/ComfyUI-Easy-Image-Nodes"
+
+[tool.comfy]
+PublisherId = "mengod"
+DisplayName = "Easy Image Nodes"
