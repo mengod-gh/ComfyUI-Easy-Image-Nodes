@@ -1,0 +1,62 @@
+name: Publish to Comfy Registry
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [pyproject.toml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-comfy-registry
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check for a version increase
+        id: version
+        env:
+          BEFORE: ${{ github.event.before }}
+        shell: python
+        run: |
+          import os
+          import subprocess
+          import tomllib
+          from pathlib import Path
+
+          def version(text):
+              return tomllib.loads(text)["project"]["version"]
+
+          current = version(Path("pyproject.toml").read_text(encoding="utf-8"))
+          parts = tuple(map(int, current.split(".")))
+          if len(parts) != 3 or min(parts) < 0 or current != ".".join(map(str, parts)):
+              raise SystemExit("Use an X.Y.Z version without leading zeros in pyproject.toml.")
+
+          publish = os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+          if not publish:
+              previous = subprocess.check_output(
+                  ["git", "show", os.environ["BEFORE"] + ":pyproject.toml"], text=True
+              )
+              publish = parts > tuple(map(int, version(previous).split(".")))
+
+          if not publish:
+              print("Version did not increase. Skipping publication.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"publish={str(publish).lower()}", file=output)
+
+      - name: Publish to Comfy Registry
+        if: steps.version.outputs.publish == 'true'
+        uses: Comfy-Org/publish-node-action@d2366e7abb6ab16f3bb03e3520ae25c8cf749bc9
+        with:
+          skip_checkout: 'true'
+          personal_access_token: ${{ secrets.REGISTRY_ACCESS_TOKEN }}
