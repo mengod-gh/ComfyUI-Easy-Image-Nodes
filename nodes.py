@@ -41,6 +41,16 @@ def _as_input_path(relative_path: str) -> Path:
     return full_path
 
 
+def _resolve_image_file(image: str) -> Path:
+    # The native picker marks generated and temporary files with [output] or [temp].
+    path = Path(folder_paths.get_annotated_filepath(_clean_relative_path(image, "image")))
+    if not path.is_file():
+        raise RuntimeError(f"Image does not exist: {image}")
+    if path.suffix.lower() not in IMAGE_EXTENSIONS:
+        raise RuntimeError(f"Unsupported image extension: {path.suffix}")
+    return path
+
+
 def _as_folder_path(folder: str) -> Path:
     folder = str(folder or "").strip().replace("\\", "/")
     path = Path(folder).expanduser()
@@ -544,32 +554,21 @@ class EasyImageNodesLoadImage:
     CATEGORY = CATEGORY
 
     def load_image(self, image: str):
-        relative_path = _clean_relative_path(image, "image")
-        path = _as_input_path(relative_path)
-        if not path.is_file():
-            raise RuntimeError(f"Image does not exist under ComfyUI input: {relative_path}")
-        if path.suffix.lower() not in IMAGE_EXTENSIONS:
-            raise RuntimeError(f"Unsupported image extension: {path.suffix}")
-
-        _, filename, extension, _ = _path_metadata(relative_path)
+        path = _resolve_image_file(image)
         image_tensor, mask_tensor = _load_image_tensor(path)
-        return (image_tensor, mask_tensor, filename, extension)
+        return (image_tensor, mask_tensor, path.stem, path.suffix.lower())
 
     @classmethod
     def IS_CHANGED(cls, image: str):
         try:
-            return _hash_file(_as_input_path(image))
+            return _hash_file(_resolve_image_file(image))
         except Exception:
             return "invalid"
 
     @classmethod
     def VALIDATE_INPUTS(cls, image: str):
         try:
-            path = _as_input_path(image)
-            if not path.is_file():
-                return f"Image does not exist under ComfyUI input: {image}"
-            if path.suffix.lower() not in IMAGE_EXTENSIONS:
-                return f"Unsupported image extension: {path.suffix}"
+            _resolve_image_file(image)
         except Exception as exc:
             return str(exc)
         return True

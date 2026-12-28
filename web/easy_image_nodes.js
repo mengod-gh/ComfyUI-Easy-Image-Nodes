@@ -122,7 +122,8 @@ function addImagePreview(node, name, options = {}) {
   img.style.width = "100%";
   img.style.height = "0";
   img.style.minHeight = "0";
-  img.style.flex = "1";
+  // A 0% flex basis falls back to the image's intrinsic height in ComfyUI's widget grid.
+  img.style.flex = "1 1 0px";
   img.style.objectFit = "contain";
   img.draggable = false;
   container.appendChild(img);
@@ -188,9 +189,16 @@ function addInputImagePreview(node, imageWidget) {
 }
 
 function addOutputImagePreview(node) {
-  // Reuse the native preview slot so ComfyUI does not add another widget after execution.
+  // Keep the prompt fields from taking all the extra height when the node grows.
+  for (const name of ["positive", "negative"]) {
+    getWidget(node, name).options.getMaxHeight = () => 80;
+  }
+
+  // Nodes 2.0 renders saved images itself. Only the classic canvas needs our preview.
   const widgetName = "$$canvas-image-preview";
-  const updatePreview = addImagePreview(node, widgetName);
+  const updatePreview = addImagePreview(node, widgetName, {
+    surfaces: { canvas: "shown", vueNode: "never", panel: "never" },
+  });
   getWidget(node, widgetName).element.addEventListener("contextmenu", (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -231,6 +239,18 @@ function addSingleImageUpload(node) {
 
   addInputImagePreview(node, imageWidget);
 
+  // ComfyUI's thumbnail picker only lists files at the root of input.
+  chainCallback(node, "getExtraMenuOptions", function (_, options) {
+    const paths = imageWidget.options.values.filter((path) => path.includes("/"));
+    if (!paths.length) return;
+    options.unshift({
+      content: "Input subfolders",
+      submenu: {
+        options: paths.map((path) => ({ title: path, callback: () => setWidgetValue(imageWidget, path) })),
+      },
+    });
+  });
+
   fileInput.onchange = async () => {
     const file = fileInput.files?.[0];
     if (!file) {
@@ -246,6 +266,8 @@ function addSingleImageUpload(node) {
         node.progress = 1;
       });
       setWidgetValue(imageWidget, responsePath(data));
+      // The thumbnail picker caches input files separately from the combo values.
+      api.dispatchCustomEvent("assets.seed.completed", { phase: "full" });
     } catch (error) {
       alert(`Image upload failed: ${error}`);
     } finally {
@@ -557,6 +579,9 @@ app.registerExtension({
   },
   async beforeRegisterNodeDef(nodeType, nodeData) {
     if (nodeData?.name === "EasyImageNodes_LoadImage") {
+      // Enable the native image picker after ComfyUI's upload hook so we keep our own button and preview.
+      const image = nodeData.input.required.image;
+      image[1] = { ...image[1], image_upload: true };
       chainCallback(nodeType.prototype, "onNodeCreated", function () {
         addSingleImageUpload(this);
       });
