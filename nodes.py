@@ -6,6 +6,7 @@ import json
 import re
 import time
 import uuid
+from functools import lru_cache
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import numpy as np
@@ -32,10 +33,14 @@ FORMAT_TOKEN_RE = re.compile(r"%([^%]+)%")
 _requeued_runs: set[tuple[int, str, int]] = set()
 
 
-def _as_input_path(relative_path: str) -> Path:
-    path = _clean_relative_path(relative_path, "input path")
+def _resolve_source_path(value: str, label: str) -> Path:
+    value = str(value or "").strip().replace("\\", "/")
+    path = Path(value).expanduser()
+    if path.is_absolute():
+        return path.resolve()
+    relative_path = _clean_relative_path(value, label)
     base = Path(folder_paths.get_input_directory()).resolve()
-    full_path = (base / path).resolve()
+    full_path = (base / relative_path).resolve()
     if not full_path.is_relative_to(base):
         raise RuntimeError(f"Input path escapes the ComfyUI input directory: {relative_path}")
     return full_path
@@ -49,14 +54,6 @@ def _resolve_image_file(image: str) -> Path:
     if path.suffix.lower() not in IMAGE_EXTENSIONS:
         raise RuntimeError(f"Unsupported image extension: {path.suffix}")
     return path
-
-
-def _as_folder_path(folder: str) -> Path:
-    folder = str(folder or "").strip().replace("\\", "/")
-    path = Path(folder).expanduser()
-    if path.is_absolute():
-        return path.resolve()
-    return _as_input_path(_clean_relative_path(folder, "folder"))
 
 
 def _as_folder_file_path(root: Path, relative_path: str) -> Path:
@@ -341,16 +338,33 @@ def _list_folder_files(root: Path, sort_order: str, extensions: set[str]) -> lis
     return files
 
 
-def _folder_progress(file_count: int, start_index: int, max_runs: int, file_index: int) -> dict[str, int]:
-    if not 0 <= start_index < file_count:
-        raise RuntimeError(f"start_index {start_index} is outside folder range 0..{file_count - 1}.")
+def _range_progress(count: int, start_index: int, max_runs: int, index: int) -> dict[str, int]:
+    if not 0 <= start_index < count:
+        raise RuntimeError(f"start_index {start_index} is outside the valid range 0..{count - 1}.")
     if max_runs < 0:
         raise RuntimeError("max_runs must be 0 or greater.")
-    remaining = file_count - start_index
+    remaining = count - start_index
     total = min(remaining, max_runs) if max_runs else remaining
-    if not start_index <= file_index < start_index + total:
-        raise RuntimeError(f"File index {file_index} is outside the selected range {start_index}..{start_index + total - 1}.")
-    return {"current": file_index - start_index + 1, "total": total, "file": file_index + 1, "files": file_count}
+    if not start_index <= index < start_index + total:
+        raise RuntimeError(f"Index {index} is outside the selected range {start_index}..{start_index + total - 1}.")
+    return {"current": index - start_index + 1, "total": total, "file": index + 1, "files": count}
+
+
+@lru_cache(maxsize=4)
+def _prompt_line_offsets(path: Path, _version: tuple[int, ...]) -> list[int]:
+    # Keep only seek positions across runs. A file change invalidates the index.
+    offsets = []
+    with path.open(encoding="utf-8-sig") as stream:
+        while True:
+            offset = stream.tell()
+            line = stream.readline()
+            if not line:
+                break
+            if line.strip():
+                offsets.append(offset)
+    if not offsets:
+        raise RuntimeError(f"No non-empty prompts found in {path}.")
+    return offsets
 
 
 def _load_image_tensor(path: Path) -> tuple[torch.Tensor, torch.Tensor]:
@@ -522,7 +536,7 @@ def _requeue_next(job: dict) -> None:
 
     prompt = copy.deepcopy(value[2])
     if node_id not in prompt:
-        raise RuntimeError(f"Cannot requeue: folder loader node {node_id} is not in the prompt.")
+        raise RuntimeError(f"Cannot requeue: loader node {node_id} is not in the prompt.")
     prompt[node_id]["inputs"]["current_index"] = next_index
 
     new_number = -server.PromptServer.instance.number
@@ -606,10 +620,10 @@ class EasyImageNodesLoadImagesFromFolder:
         current_index: int = 0,
         unique_id=None,
     ):
-        root = _as_folder_path(folder)
+        root = _resolve_source_path(folder, "folder")
         files = _list_folder_files(root, sort_order, IMAGE_EXTENSIONS)
         effective_index = max(start_index, current_index)
-        progress = _folder_progress(len(files), start_index, max_runs, effective_index)
+        progress = _range_progress(len(files), start_index, max_runs, effective_index)
 
         relative_path = files[effective_index]
         path = _as_folder_file_path(root, relative_path)
@@ -650,29 +664,29 @@ class EasyImageNodesLoadImagesFromFolder:
             # Linked inputs are only available at execution time.
             return True
         try:
-            files = _list_folder_files(_as_folder_path(folder), sort_order, IMAGE_EXTENSIONS)
-            _folder_progress(len(files), start_index, max_runs, max(start_index, current_index))
+            files = _list_folder_files(_resolve_source_path(folder, "folder"), sort_order, IMAGE_EXTENSIONS)
+            _range_progress(len(files), start_index, max_runs, max(start_index, current_index))
         except Exception as exc:
             return str(exc)
         return True
 
 
-class EasyImageNodesLoadPromptsFromFolder(io.ComfyNode):
-    @classmethod
-    def define_schema(cls) -> io.Schema:
+class _PromptLoader(io.ComfyNode):
+    @staticmethod
+    def _schema(node_id: str, display_name: str, description: str, source: io.String.Input, unit: str) -> io.Schema:
         return io.Schema(
-            node_id="EasyImageNodes_LoadPromptsFromFolder",
-            display_name="Easy Load Prompts From Folder",
+            node_id=node_id,
+            display_name=display_name,
             category=CATEGORY,
-            description="Append one UTF-8 .txt file per run. Use Run Index Range to process the selected range without a job connection.",
+            description=f"{description} Use Run Index Range to process the selected range without a job connection.",
             inputs=[
-                io.String.Input("prior_prompt", optional=True, force_input=True, tooltip="Optional text to prepend to each file. Leave disconnected to use only the file contents."),
-                io.String.Input("folder", default="", tooltip="Absolute path or folder under ComfyUI input. Includes subfolders."),
+                io.String.Input("prior_prompt", optional=True, force_input=True, tooltip="Optional text to prepend to each prompt."),
+                source,
                 io.Combo.Input("sort_order", options=list(SORT_ORDERS), default="ascending"),
                 io.Boolean.Input("append_comma", default=False, tooltip="End the combined prompt with a comma and one space."),
                 io.Boolean.Input("auto_requeue", default=True, tooltip="Only for normal Run with job connected to Easy Save Image. Run Index Range works independently."),
-                io.Int.Input("start_index", default=0, min=0, max=1_000_000, optional=True, tooltip="First file in sorted order, starting at 0."),
-                io.Int.Input("max_runs", default=0, min=0, max=1_000_000, optional=True, tooltip="Maximum workflow runs. 0 means all remaining files."),
+                io.Int.Input("start_index", default=0, min=0, max=1_000_000, optional=True, tooltip=f"First {unit} in the selected order, starting at 0."),
+                io.Int.Input("max_runs", default=0, min=0, max=1_000_000, optional=True, tooltip=f"Maximum workflow runs. 0 means all remaining {unit}s."),
                 io.Int.Input("current_index", default=0, min=0, optional=True, advanced=True),
             ],
             hidden=[io.Hidden.unique_id],
@@ -688,6 +702,80 @@ class EasyImageNodesLoadPromptsFromFolder(io.ComfyNode):
         return get_executing_context().prompt_id
 
     @classmethod
+    def _output(cls, text: str, prior_prompt: str, append_comma: bool, auto_requeue: bool, progress: dict[str, int]) -> io.NodeOutput:
+        separators = ", \t\r\n"
+        prefix = prior_prompt.strip().rstrip(separators)
+        suffix = text.strip().lstrip(separators)
+        prompt = ", ".join(part for part in (prefix, suffix) if part)
+        if append_comma and prompt:
+            prompt = prompt.rstrip(separators) + ", "
+
+        job = {
+            "node_id": cls.hidden.unique_id,
+            "index": progress["current"] - 1,
+            "total": progress["total"],
+            "auto_requeue": auto_requeue,
+        }
+        return io.NodeOutput(prompt, job, ui={"easy_folder_progress": [progress]})
+
+
+class EasyImageNodesLoadPrompt(_PromptLoader):
+    @classmethod
+    def define_schema(cls) -> io.Schema:
+        return cls._schema(
+            node_id="EasyImageNodes_LoadPrompt",
+            display_name="Easy Load Prompt",
+            description="Read one non-empty line per run from a UTF-8 .txt file. Descending reads from the bottom up.",
+            source=io.String.Input("file", default="", tooltip="Absolute .txt path or file under ComfyUI input. Blank lines are skipped."),
+            unit="non-empty line",
+        )
+
+    @classmethod
+    def execute(
+        cls,
+        file: str,
+        sort_order: str = "ascending",
+        append_comma: bool = False,
+        auto_requeue: bool = True,
+        start_index: int = 0,
+        max_runs: int = 0,
+        current_index: int = 0,
+        prior_prompt: str = "",
+    ) -> io.NodeOutput:
+        path = _resolve_source_path(file, "file")
+        if path.suffix.lower() != ".txt":
+            raise RuntimeError(f"Expected a .txt file: {path}")
+        if not path.is_file():
+            raise RuntimeError(f"Prompt file does not exist: {path}")
+
+        stat = path.stat()
+        index = start_index + current_index
+        try:
+            offsets = _prompt_line_offsets(path, (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size))
+            progress = _range_progress(len(offsets), start_index, max_runs, index)
+            if _normalize_sort_order(sort_order) == "descending":
+                index = len(offsets) - 1 - index
+            with path.open(encoding="utf-8-sig") as stream:
+                stream.seek(offsets[index])
+                text = stream.readline()
+        except UnicodeDecodeError as exc:
+            raise RuntimeError(f"Save the prompt file as UTF-8: {path}") from exc
+
+        return cls._output(text, prior_prompt, append_comma, auto_requeue, progress)
+
+
+class EasyImageNodesLoadPromptsFromFolder(_PromptLoader):
+    @classmethod
+    def define_schema(cls) -> io.Schema:
+        return cls._schema(
+            node_id="EasyImageNodes_LoadPromptsFromFolder",
+            display_name="Easy Load Prompts From Folder",
+            description="Append one UTF-8 .txt file per run.",
+            source=io.String.Input("folder", default="", tooltip="Absolute path or folder under ComfyUI input. Includes subfolders."),
+            unit="file",
+        )
+
+    @classmethod
     def execute(
         cls,
         folder: str,
@@ -699,10 +787,10 @@ class EasyImageNodesLoadPromptsFromFolder(io.ComfyNode):
         current_index: int = 0,
         prior_prompt: str = "",
     ) -> io.NodeOutput:
-        root = _as_folder_path(folder)
+        root = _resolve_source_path(folder, "folder")
         files = _list_folder_files(root, sort_order, {".txt"})
         file_index = start_index + current_index
-        progress = _folder_progress(len(files), start_index, max_runs, file_index)
+        progress = _range_progress(len(files), start_index, max_runs, file_index)
         path = _as_folder_file_path(root, files[file_index])
         if path.suffix.lower() != ".txt":
             raise RuntimeError(f"Expected a .txt file: {path}")
@@ -711,20 +799,7 @@ class EasyImageNodesLoadPromptsFromFolder(io.ComfyNode):
         except UnicodeDecodeError as exc:
             raise RuntimeError(f"Save the prompt file as UTF-8: {path}") from exc
 
-        separators = ", \t\r\n"
-        prefix = prior_prompt.strip().rstrip(separators)
-        suffix = text.strip().lstrip(separators)
-        prompt = ", ".join(part for part in (prefix, suffix) if part)
-        if append_comma and prompt:
-            prompt = prompt.rstrip(separators) + ", "
-
-        job = {
-            "node_id": cls.hidden.unique_id,
-            "index": current_index,
-            "total": progress["total"],
-            "auto_requeue": auto_requeue,
-        }
-        return io.NodeOutput(prompt, job, ui={"easy_folder_progress": [progress]})
+        return cls._output(text, prior_prompt, append_comma, auto_requeue, progress)
 
 
 class EasyImageNodesSaveImage:

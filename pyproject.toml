@@ -1,7 +1,7 @@
 [project]
 name = "easy-image-nodes"
-version = "1.0.2"
-description = "A Custom Node to easily and simply load Image & Images and Prompts from a folder and Save with Prompt Metadata."
+version = "1.1.0"
+description = "A Custom Node to easily load Image & Images and Prompt & Prompts from a folder and Save with Prompt Metadata."
 license = { file = "LICENSE" }
 dependencies = []
 

@@ -3,6 +3,7 @@ from server import PromptServer
 from .nodes import (
     EasyImageNodesLoadImage,
     EasyImageNodesLoadImagesFromFolder,
+    EasyImageNodesLoadPrompt,
     EasyImageNodesLoadPromptsFromFolder,
     EasyImageNodesSaveImage,
 )
@@ -10,6 +11,7 @@ from .nodes import (
 NODE_CLASS_MAPPINGS = {
     "EasyImageNodes_LoadImage": EasyImageNodesLoadImage,
     "EasyImageNodes_LoadImagesFromFolder": EasyImageNodesLoadImagesFromFolder,
+    "EasyImageNodes_LoadPrompt": EasyImageNodesLoadPrompt,
     "EasyImageNodes_LoadPromptsFromFolder": EasyImageNodesLoadPromptsFromFolder,
     "EasyImageNodes_SaveImage": EasyImageNodesSaveImage,
 }
@@ -17,6 +19,7 @@ NODE_CLASS_MAPPINGS = {
 NODE_DISPLAY_NAME_MAPPINGS = {
     "EasyImageNodes_LoadImage": "Easy Load Image",
     "EasyImageNodes_LoadImagesFromFolder": "Easy Load Images From Folder",
+    "EasyImageNodes_LoadPrompt": "Easy Load Prompt",
     "EasyImageNodes_LoadPromptsFromFolder": "Easy Load Prompts From Folder",
     "EasyImageNodes_SaveImage": "Easy Save Image",
 }

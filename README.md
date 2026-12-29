@@ -76,6 +76,26 @@ Leave both `start_index` and `max_runs` at `0` to process the entire folder. If 
 
 Connect `relative_path` to Easy Save Image's `filename` input to preserve the uploaded folder's structure under `output`. If you specify a `path` in Easy Save Image, the same structure is saved under `output/<specified path>/`.
 
+### Node: Easy Load Prompt
+
+Write one prompt per line in a single TXT file. The node skips blank lines and lines containing only spaces or tabs. If you want to start each prompt with the same text, connect it to `prior_prompt`. Connect the `prompt` output to another prompt node to append more text, or connect it directly to a text encoder.
+
+Click `choose TXT file to upload` to copy the TXT file directly to ComfyUI's `input` folder. The node displays the number of prompts in the file. To load the file without copying it to the `input` folder, enter its absolute path in `file`.
+
+Click `Run Index Range` on the node to run the workflow once per prompt. You can leave `job` disconnected and `auto_requeue` off. (Keep the browser tab open while the workflow runs!) Click `Stop After Current` to finish the current prompt without starting the next one.
+
+| Input | Description |
+| --- | --- |
+| `prior_prompt` | Adds the same text before each prompt, separated by a comma and a space. Leave this input disconnected to use only the text from each line. |
+| `file` | Enter an absolute path such as `/home/user/Downloads/prompts.txt` or a path relative to ComfyUI's `input` folder, such as `prompts.txt`. |
+| `sort_order` | Read from top to bottom with `ascending` (default) or from bottom to top with `descending`. |
+| `append_comma` | Off by default. When enabled, ends the combined prompt with a comma and a single space (`, `). Turning it off leaves any comma already at the end of the line in place. |
+| `auto_requeue` | Applies only to ComfyUI's Run button (Ctrl+Enter). With this option enabled (the default) and the `job` output connected to Easy Save Image's `job` input, each successful save queues the next prompt. Otherwise, only the first prompt in the selected range runs. |
+| `start_index` | Sets the starting position in the selected order, skipping blank lines. The default `0` selects the first prompt. |
+| `max_runs` | Maximum number of workflow runs from `start_index`. The default `0` processes all remaining prompts. |
+
+If the file contains 10 prompts, setting `start_index=2` and `max_runs=3` processes prompts 3 through 5 in the selected order. The counter starts at `Running 1 / 3 · Line 3 / 10` and ends at `Done 3 / 3 · Line 5 / 10`.
+
 ### Node: Easy Load Prompts From Folder
 
 If you want to start each prompt with the same text, connect it to `prior_prompt`. Connect the `prompt` output to another prompt node to append more text, or connect it directly to a text encoder.
@@ -191,6 +211,26 @@ ComfyUI Portable로 테스트 진행하였습니다.
 전체 폴더를 처리하려면 `start_index`와 `max_runs`를 모두 `0`으로 두세요. 이미지 10개 중 `start_index=2`, `max_runs=3`으로 실행하면 3~5번째 이미지를 처리합니다. 노드에 진행 막대와 함께 표시되는 카운터는 `Running 1 / 3 · File 3 / 10`에서 시작해 `Done 3 / 3 · File 5 / 10`으로 끝납니다.
 
 `relative_path`을 Easy Save Image 노드의 `filename`에 연결하면 output 폴더 기준, 업로드한 폴더랑 동일한 구조로 저장됩니다. 만약 Easy Save Image 노드의 `path`에 원하는 경로를 지정해주면 `output/<지정한 경로>/`에 똑같이 저장됩니다.
+
+### 노드: Easy Load Prompt
+
+TXT 파일 하나에 프롬프트를 한 줄에 하나씩 작성하세요. 빈 줄이나 공백 또는 탭만 있는 줄은 건너뜁니다. 또한 원하는 선행(또는 고정) 프롬프트가 있으면 `prior_prompt`에 연결하고 `prompt` 출력을 후행 프롬프트나 텍스트 인코딩 노드에 연결하세요.
+
+`choose TXT file to upload` 버튼으로 파일을 업로드하면 ComfyUI의 `input` 폴더에 바로 복사되고 노드에 TXT에 있는 프롬프트 개수가 표시됩니다. input 폴더에 파일을 복사하지 않고 바로 불러오려면 `file` 항목에 절대 경로를 입력하세요.
+
+노드의 `Run Index Range` 버튼을 누르면 `job`을 연결하지 않고 `auto_requeue`를 꺼 둬도 프롬프트마다 워크플로우를 한 번씩 실행합니다. (실행하는 동안 브라우저 탭을 닫으면 안됩니다!) `Stop After Current`를 누르면 현재 프롬프트까지만 실행하고 멈춥니다.
+
+| 입력 | 설명 |
+| --- | --- |
+| `prior_prompt` | 각 줄 앞에 동일한 선행(또는 고정) 프롬프트를 붙입니다. 두 프롬프트는 쉼표와 공백 한 칸으로 구분합니다. 연결하지 않으면 각 줄의 내용만 사용합니다. |
+| `file` | `/home/user/Downloads/prompts.txt`처럼 절대 경로를 입력하거나 `prompts.txt`처럼 ComfyUI의 `input` 폴더 기준 상대 경로를 입력합니다. |
+| `sort_order` | `ascending`(기본값)은 위에서 아래로, `descending`은 아래에서 위로 읽습니다. |
+| `append_comma` | 기본값은 꺼짐입니다. 켜면 최종 프롬프트 끝에 쉼표와 공백 한 칸(`, `)을 붙입니다. 꺼도 원래 줄 끝에 있던 쉼표는 그대로 남습니다. |
+| `auto_requeue` | ComfyUI 실행 버튼(Ctrl+Enter)을 사용할 때만 적용됩니다. 켜진 상태(기본값)에서 `job` 출력을 Easy Save Image의 `job` 입력에 연결하면 저장에 성공할 때마다 다음 프롬프트를 실행합니다. 끄거나 연결하지 않으면 선택 범위의 첫 번째 프롬프트만 처리합니다. |
+| `start_index` | 빈 줄을 제외하고 선택한 순서에서 몇 번째 프롬프트부터 실행할지 정합니다. 기본값 `0`은 첫 번째 프롬프트입니다. |
+| `max_runs` | `start_index`부터 워크플로우를 실행할 최대 횟수입니다. 기본값 `0`이면 마지막 프롬프트까지 처리합니다. |
+
+프롬프트가 10개인 TXT 파일에서 `start_index=2`, `max_runs=3`으로 실행하면 선택한 순서대로 3~5번째 프롬프트를 처리합니다. 카운터는 `Running 1 / 3 · Line 3 / 10`에서 시작해 `Done 3 / 3 · Line 5 / 10`으로 끝납니다.
 
 ### 노드: Easy Load Prompts From Folder
 
