@@ -105,7 +105,7 @@ Click `Run Index Range` on the node to run the workflow once per TXT file. You c
 | Input | Description |
 | --- | --- |
 | `prior_prompt` | Adds the supplied text before the contents of each TXT file. Leave this input disconnected to use only the file contents. |
-| `folder` | Enter an absolute path or a path relative to ComfyUI's `input` folder. Subfolders are included. Each time you click `choose folder to upload`, the node copies the TXT files into a new folder under `input/easy_prompts/`. |
+| `folder` | Enter an absolute path (for example, `/home/user/Pictures/`) or a path relative to ComfyUI's `input` folder. You can also click `choose folder to upload` to select a folder. |
 | `sort_order` | Sort by relative path in `ascending` (default) or `descending` order. Use names like `01.txt`, `02.txt`, and `10.txt` for numeric order. |
 | `append_comma` | Off by default. When enabled, adds a comma and a single space (`, `) after the text from each TXT file so you can append more text. |
 | `auto_requeue` | Applies only when you use ComfyUI's Run button (Ctrl+Enter). With this option enabled (the default) and `job` connected to Easy Save Image, each successful save queues the next file. If you turn it off or leave `job` disconnected, only the first file in the selected range is processed. |
@@ -189,7 +189,7 @@ ComfyUI Portable로 테스트 진행하였습니다.
 
 | 이름 | 의미 |
 | --- | --- |
-| `folder` | 업로드할 이미지들 폴더의 절대 경로(예: `/home/user/Pictures/`) 또는 ComfyUI input 폴더의 상대 경로를 입력하거나. `choose folder to upload` 버튼으로 경로를 선택합니다. |
+| `folder` | 업로드할 이미지들 폴더의 절대 경로(예: `/home/user/Pictures/`) 또는 ComfyUI input 폴더의 상대 경로를 입력하거나, `choose folder to upload` 버튼으로 경로를 선택합니다. |
 | `sort_order` | `ascending` 또는 `descending`로 이미지를 이름 기준으로 오름차순으로 읽을 지 내림차순으로 읽을 지 정할 수 있습니다. |
 | `auto_requeue` | 기본값은 꺼짐입니다. ComfyUI 실행 버튼(Ctrl+Enter)으로 반복하려면 이 옵션을 켜고 `job`을 Easy Save Image에 연결하세요. 저장에 성공할 때마다 다음 이미지를 실행합니다. (`job`을 사용 안하고 반복하려면 `Run Index Range` 버튼을 사용하세요.) |
 | `start_index` | 몇 번째 이미지부터 처리하는지 정합니다. 기본값은 `0`입니다. |
@@ -241,7 +241,7 @@ TXT 파일 하나에 프롬프트를 한 줄에 하나씩 작성하세요. 빈 �
 | 입력 | 설명 |
 | --- | --- |
 | `prior_prompt` | 선행(또는 고정) 프롬프트 내용을 TXT 파일 내용 앞에 붙입니다. 연결하지 않으면 TXT 파일 내용만 사용합니다. |
-| `folder` | 절대 경로나 ComfyUI `input` 기준 상대 경로를 입력합니다. 하위 폴더도 포함합니다. `choose folder to upload` 버튼을 쓰면 업로드할 때마다 `input/easy_prompts/` 아래에 별도 폴더를 만들어 TXT 파일을 복사합니다. |
+| `folder` | 업로드할 이미지들 폴더의 절대 경로(예: `/home/user/Pictures/`) 또는 ComfyUI input 폴더의 상대 경로를 입력하거나, `choose folder to upload` 버튼으로 경로를 선택합니다. |
 | `sort_order` | 상대 경로 기준 오름차순(`ascending`, 기본값) 또는 내림차순(`descending`)입니다. 숫자 순서로 실행하려면 `01.txt`, `02.txt`, `10.txt`처럼 자릿수를 맞추세요. |
 | `append_comma` | 기본값은 꺼짐입니다. 켜면 TXT 파일 내용 맨 마지막에 쉼표와 공백 한 칸(`, `)을 붙여서 후행 텍스트를 바로 이어 쓸 수 있습니다. |
 | `auto_requeue` | ComfyUI 실행 버튼(Ctrl+Enter)으로 사용할 때만 적용됩니다. 켜진 상태(기본값)에서 `job`을 Easy Save Image에 연결하면 저장에 성공할 때마다 다음 파일을 실행합니다. 끄거나 연결하지 않으면 선택 범위의 첫 파일만 처리합니다. |

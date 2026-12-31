@@ -338,19 +338,17 @@ function addFolderUpload(node, isPromptFolder) {
       return;
     }
 
-    // Keep files removed between prompt uploads out of the next run.
-    const prefix = isPromptFolder ? `easy_prompts/${Date.now()}/` : "";
     try {
       let uploaded = 0;
       for (const file of files) {
         const relativePath = file.webkitRelativePath || file.name;
         const slash = relativePath.lastIndexOf("/");
         const subfolder = slash >= 0 ? relativePath.slice(0, slash + 1) : topFolder + "/";
-        await uploadInputFile(file, { subfolder: prefix + subfolder });
+        await uploadInputFile(file, { subfolder });
         uploaded += 1;
         node.progress = uploaded / files.length;
       }
-      setWidgetValue(folderWidget, prefix + topFolder);
+      setWidgetValue(folderWidget, topFolder);
       node.graph?.setDirtyCanvas(true, true);
     } catch (error) {
       alert(`Folder upload failed: ${error}`);
