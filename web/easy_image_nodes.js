@@ -348,6 +348,7 @@ function addFolderUpload(node, isPromptFolder) {
         uploaded += 1;
         node.progress = uploaded / files.length;
       }
+      node.properties.easy_folder_upload = { path: topFolder, count: uploaded };
       setWidgetValue(folderWidget, topFolder);
       node.graph?.setDirtyCanvas(true, true);
     } catch (error) {
@@ -397,21 +398,20 @@ function addRangeControls(node, type) {
     node.graph?.setDirtyCanvas(true, true);
   }
 
-  if (byLine) {
-    const file = getWidget(node, "file");
-    function showPromptCount() {
-      if (active) return;
-      const upload = node.properties.easy_prompt_upload;
-      if (!upload || upload.path !== file.value) {
-        display("Ready");
-        return;
-      }
-      const { count } = upload;
-      display(`${count.toLocaleString("en-US")} ${count === 1 ? "prompt" : "prompts"}`);
+  const sourceWidget = getWidget(node, source);
+  const unit = byLine ? "prompt" : type === PROMPT_FOLDER ? "txt file" : "image file";
+  function showUploadCount() {
+    if (active) return;
+    const upload = byLine ? node.properties.easy_prompt_upload : node.properties.easy_folder_upload;
+    if (!upload || upload.path !== sourceWidget?.value) {
+      display("Ready");
+      return;
     }
-    chainCallback(file, "callback", showPromptCount);
-    chainCallback(node, "onConfigure", showPromptCount);
+    const { count } = upload;
+    display(`${count.toLocaleString("en-US")} ${unit}${count === 1 ? "" : "s"}`);
   }
+  chainCallback(sourceWidget, "callback", showUploadCount);
+  chainCallback(node, "onConfigure", showUploadCount);
 
   function finish(status) {
     active.controller.abort();
